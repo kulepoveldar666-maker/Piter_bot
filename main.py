@@ -7,9 +7,9 @@ import requests
 from datetime import datetime, timezone
 
 # ============ НАСТРОЙКИ ============
-TG_TOKEN = os.getenv("TG_BOT_TOKEN")
-TG_CHANNEL = os.getenv("TG_CHANNEL_ID")
-GROQ_KEY = os.getenv("GROQ_API_KEY")
+TG_TOKEN = "9006325385:AAFk_QlwN6UAIndt1I6zTEUbuJqFg-cbjH4"
+TG_CHANNEL = "-1005899827517"
+
 
 # Файл, где мы будем хранить историю отправленных постов (чтобы не было повторов)
 HISTORY_FILE = "history.json"
