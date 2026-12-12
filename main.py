@@ -61,7 +61,7 @@ def generate_image(topic):
         return None
 
 def send_to_telegram(text, img=None):
-    if not 9006325385:AAFk_QlwN6UAIndt1I6zTEUbuJqFg-cbjH4 or not -1005899827517: return
+    if not TG_TOKEN or not TG_CHANNEL : return
     # Отправляем с фото
     if img:
         url = f"https://api.telegram.org/bot{TG_TOKEN}/sendPhoto"
