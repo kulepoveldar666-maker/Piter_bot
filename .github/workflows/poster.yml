@@ -23,7 +23,6 @@ jobs:
         env:
           TG_BOT_TOKEN: ${{ 9006325385:AAFk_QlwN6UAIndt1I6zTEUbuJqFg-cbjH4 }}
           TG_CHANNEL_ID: ${{ -1005899827517 }}
-          
         run: |
           HOUR=$(date -u -d '+3 hours' +%H)
           python main.py $HOUR
