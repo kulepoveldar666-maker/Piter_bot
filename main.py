@@ -10,11 +10,11 @@ from bs4 import BeautifulSoup
 TG_TOKEN = "9006325385:AAFk_QlwN6UAIndt1I6zTEUbuJqFg-cbjH4"
 TG_CHANNEL = "-1005899827517"
 
-# Сайты, откуда берем новости (добавлены новые)
+# Сайты, откуда берем новости
 SOURCES = {
-    "afisha": ["https://piter.tv/", "https://www.fontanka.ru/", "https://www.afisha.ru/spb/events/na-segodnya/"],
+    "afisha": ["https://piter.tv/", "https://www.afisha.ru/spb/events/na-segodnya/"],
     "news": ["https://lenta.ru/tags/geo/sankt-peterburg/", "https://78.ru/news", "https://www.fontanka.ru/", "https://piter.tv/"],
-    "culture": ["https://piter.tv/", "https://www.fontanka.ru/", "https://78.ru/topic/sanktpeterburg"],
+    "culture": ["https://piter.tv/", "https://78.ru/topic/sanktpeterburg"],
     "infra": ["https://www.fontanka.ru/", "https://piter.tv/", "https://78.ru/news"],
     "fact": ["https://piter.tv/", "https://78.ru/news"],
     "evening": ["https://piter.tv/", "https://78.ru/topic/sanktpeterburg", "https://www.afisha.ru/spb/events/na-segodnya/"]
