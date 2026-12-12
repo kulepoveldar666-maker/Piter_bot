@@ -1,79 +1,99 @@
 import os
+import re
+import time
 import random
 import requests
 from datetime import datetime, timezone
-from urllib.parse import quote
+from bs4 import BeautifulSoup
 
+# Токены берутся из настроек GitHub (Secrets)
 TG_TOKEN = "9006325385:AAFk_QlwN6UAIndt1I6zTEUbuJqFg-cbjH4"
 TG_CHANNEL = "-1005899827517"
 
-
-RUBRICS = {
-    "08": {"type": "afisha",  "prompt": "Афиша Санкт-Петербурга: интересное событие, выставка или концерт на сегодня"},
-    "12": {"type": "news",    "prompt": "Городские новости Санкт-Петербурга: что важного произошло"},
-    "14": {"type": "culture", "prompt": "Культурное событие Петербурга: театр, фестиваль или выставка"},
-    "17": {"type": "infra",   "prompt": "Что изменилось в Петербурге: транспорт, тарифы, благоустройство"},
-    "19": {"type": "fact",    "prompt": "Интересный факт или статистика о Санкт-Петербурге"},
-    "21": {"type": "evening", "prompt": "Вечерний Петербург: идея для прогулки или вечернего события"},
+# Сайты, откуда берем новости (добавлены новые)
+SOURCES = {
+    "afisha": ["https://piter.tv/", "https://www.fontanka.ru/", "https://www.afisha.ru/spb/events/na-segodnya/"],
+    "news": ["https://lenta.ru/tags/geo/sankt-peterburg/", "https://78.ru/news", "https://www.fontanka.ru/", "https://piter.tv/"],
+    "culture": ["https://piter.tv/", "https://www.fontanka.ru/", "https://78.ru/topic/sanktpeterburg"],
+    "infra": ["https://www.fontanka.ru/", "https://piter.tv/", "https://78.ru/news"],
+    "fact": ["https://piter.tv/", "https://78.ru/news"],
+    "evening": ["https://piter.tv/", "https://78.ru/topic/sanktpeterburg", "https://www.afisha.ru/spb/events/na-segodnya/"]
 }
 
-FALLBACK_TOPICS = {
-    "afisha": ["Рождественская ярмарка на Дворцовой, Манежной и Московской площадях — работает до 10 января, вход свободный", "Выставка Айвазовского в Русском музее — продлена до мая 2027 года"],
-    "news": ["Трамвай до Славянки официально запущен — дорога до метро занимает вдвое меньше времени", "Тарифы на ЗСД снижены для автомобилей с транспондером на 24 маршрутах"],
-    "culture": ["Премьера спектакля «Живет такой парень» в Театре Ленсовета", "Фестиваль Pianissimo в Эрмитаже — фортепианная музыка до февраля"],
-    "infra": ["Снижение тарифов на ЗСД — экономия до 50% на популярных маршрутах", "Завершён второй этап трамвайной линии «Славянка» — 11 км новых путей"],
-    "fact": ["Население Петербурга — около 5,65 млн человек (данные Петростата на 2026 год)", "В городе более 580 мостов, из них 20 разводных"],
-    "evening": ["Вечерняя прогулка по набережным Фонтанки и Мойки — огни и тишина", "Закат у Ростральных колонн — один из лучших видов на Неву"],
+RUBRICS = {
+    "08": {"type": "afisha",  "prompt": "Афиша и события"},
+    "12": {"type": "news",    "prompt": "Городские новости"},
+    "14": {"type": "culture", "prompt": "Культурная жизнь"},
+    "17": {"type": "infra",   "prompt": "Инфраструктура и транспорт"},
+    "19": {"type": "fact",    "prompt": "Интересные факты"},
+    "21": {"type": "evening", "prompt": "Вечерний Петербург"},
 }
 
 EMOJI = {"afisha": "🎭", "news": "📰", "culture": "🎨", "infra": "🚋", "fact": "🧊", "evening": "🌆"}
 
-def generate_text(rubric_type, topic):
-    prompt = f"""Ты — редактор Telegram-канала о Санкт-Петербурге.
-Напиши красивый пост на тему: «{topic}».
-Стиль: живой, дружелюбный. Объем: 500-700 символов.
-Структура: Заголовок, 2 абзаца сути, вопрос к читателям в конце.
-Эмодзи: 2-3 штуки. Хештеги: #спб #петербург #{rubric_type}"""
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+}
 
+def get_news(url):
+    """Парсит новость и картинку с сайта"""
     try:
-        resp = requests.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={"Authorization": f"Bearer {GROQ_KEY}"},
-            json={"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}], "temperature": 0.85},
-            timeout=30,
-        )
-        return resp.json()["choices"][0]["message"]["content"].strip()
+        r = requests.get(url, headers=HEADERS, timeout=15)
+        if r.status_code != 200:
+            return None
+        
+        soup = BeautifulSoup(r.text, "html.parser")
+        
+        # Ищем первую крупную картинку
+        img_tag = soup.find("img")
+        img_url = img_tag.get("src") if img_tag else None
+        if img_url and not img_url.startswith("http"):
+            img_url = "https:" + img_url if img_url.startswith("//") else url + img_url
+
+        # Ищем первый заголовок (h1 или h2)
+        title_tag = soup.find("h1") or soup.find("h2")
+        title = title_tag.get_text(strip=True) if title_tag else ""
+
+        # Ищем описание (первый абзац)
+        p_tag = soup.find("p")
+        desc = p_tag.get_text(strip=True) if p_tag else ""
+
+        # Если нашли заголовок и картинку — возвращаем
+        if title and len(title) > 10:
+            return {"title": title, "desc": desc, "image": img_url}
+            
     except Exception as e:
-        print(f"Ошибка текста: {e}")
-        return f"{EMOJI[rubric_type]} {topic}\n\nА что вы думаете? 👇\n\n#спб"
+        print(f"Ошибка парсинга {url}: {e}")
+    
+    return None
 
-def generate_image(topic):
-    try:
-        en_prompt = f"Saint Petersburg Russia, {topic[:100]}, photorealistic, beautiful, no text"
-        url = f"https://image.pollinations.ai/prompt/{quote(en_prompt)}?width=1024&height=1024&nologo=true"
-        img_data = requests.get(url, timeout=60).content
-        if len(img_data) < 5000: return None
-        filename = "temp_post.jpg"
-        with open(filename, "wb") as f:
-            f.write(img_data)
-        return filename
-    except:
-        return None
+def send_to_telegram(text, img_url=None):
+    if not TG_TOKEN or not TG_CHANNEL:
+        print("Ошибка: нет токенов")
+        return
 
-def send_to_telegram(text, img=None):
-    if not TG_TOKEN or not TG_CHANNEL : return
-    # Отправляем с фото
-    if img:
+    # Если есть картинка, отправляем с ней
+    if img_url and img_url.startswith("http"):
         url = f"https://api.telegram.org/bot{TG_TOKEN}/sendPhoto"
-        with open(img, "rb") as photo:
-            resp = requests.post(url, data={"chat_id": TG_CHANNEL, "caption": text, "parse_mode": "HTML"}, files={"photo": photo})
-    # Или просто текстом
+        payload = {
+            "chat_id": TG_CHANNEL,
+            "photo": img_url,
+            "caption": text,
+            "parse_mode": "HTML"
+        }
+        resp = requests.post(url, json=payload, timeout=20)
+        
+        # Если фото не загрузилось (битая ссылка), отправляем текстом
+        if not resp.json().get("ok"):
+            print("Фото не загрузилось, отправляем текстом")
+            url = f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage"
+            resp = requests.post(url, json={"chat_id": TG_CHANNEL, "text": text, "parse_mode": "HTML"})
     else:
         url = f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage"
-        resp = requests.post(url, data={"chat_id": TG_CHANNEL, "text": text, "parse_mode": "HTML"})
-
+        resp = requests.post(url, json={"chat_id": TG_CHANNEL, "text": text, "parse_mode": "HTML"})
+        
     if resp.json().get("ok"):
-        print("✅ Отправлено!")
+        print("✅ Пост отправлен!")
     else:
         print(f"❌ Ошибка: {resp.text}")
 
@@ -81,18 +101,43 @@ def main():
     import sys
     hour = sys.argv[1].zfill(2) if len(sys.argv) > 1 else f"{(datetime.now(timezone.utc).hour + 3) % 24:02d}"
     rubric = RUBRICS.get(hour)
-    if not rubric: return
+    if not rubric:
+        print(f"Нет рубрики для часа {hour}")
+        return
 
-    print(f"=== Запуск на {hour}:00 ===")
-    topic = random.choice(FALLBACK_TOPICS[rubric["type"]])
+    print(f"=== Запуск на {hour}:00 — {rubric['type']} ===")
+
+    # Берем случайный сайт из списка для этой рубрики
+    urls_to_try = SOURCES.get(rubric["type"], SOURCES["news"])
+    random.shuffle(urls_to_try)
     
-    post_text = generate_text(rubric["type"], topic)
-    img_path = generate_image(post_text[:150])
+    news_data = None
+    for url in urls_to_try:
+        print(f"Пробуем {url}...")
+        news_data = get_news(url)
+        if news_data:
+            break
     
-    send_to_telegram(post_text, img_path)
-    
-    if img_path and os.path.exists(img_path):
-        os.remove(img_path)
+    # Если не смогли спарсить, пишем запасной текст
+    if not news_data:
+        print("Не удалось спарсить новости. Используем заглушку.")
+        news_data = {
+            "title": "Новости Петербурга",
+            "desc": "Самые свежие события города. Следите за обновлениями!",
+            "image": None
+        }
+
+    # Собираем текст поста
+    emoji = EMOJI.get(rubric["type"], "📰")
+    text = f"{emoji} <b>{rubric['prompt']}</b>\n\n"
+    text += f"🔥 {news_data['title']}\n\n"
+    if news_data['desc']:
+        # Обрезаем описание, если оно слишком длинное
+        desc = news_data['desc'][:300] + "..." if len(news_data['desc']) > 300 else news_data['desc']
+        text += f"{desc}\n\n"
+    text += f"А что вы думаете? 👇\n\n#спб #петербург #{rubric['type']}"
+
+    send_to_telegram(text, news_data.get("image"))
 
 if __name__ == "__main__":
     main()
