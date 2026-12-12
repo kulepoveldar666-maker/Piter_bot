@@ -1,1 +1,29 @@
+name: SPb Autopost
 
+on:
+  schedule:
+    - cron: '0 5 * * *'   # 08:00 МСК
+    - cron: '0 9 * * *'   # 12:00 МСК
+    - cron: '0 11 * * *'  # 14:00 МСК
+    - cron: '0 14 * * *'  # 17:00 МСК
+    - cron: '0 16 * * *'  # 19:00 МСК
+    - cron: '0 18 * * *'  # 21:00 МСК
+  workflow_dispatch:
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - name: Run
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHANNEL_ID: ${{ secrets.TG_CHANNEL_ID }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          HOUR=$(date -u -d '+3 hours' +%H)
+          python main.py $HOUR
