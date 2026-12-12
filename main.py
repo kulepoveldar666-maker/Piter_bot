@@ -1,23 +1,24 @@
 import os
 import re
-import time
 import random
 import requests
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from bs4 import BeautifulSoup
+from urllib.parse import quote
 
 # Токены берутся из настроек GitHub (Secrets)
 TG_TOKEN = "9006325385:AAFk_QlwN6UAIndt1I6zTEUbuJqFg-cbjH4"
 TG_CHANNEL = "-1005899827517"
 
-# Сайты, откуда берем новости
+# RSS-ленты (самый надежный способ получать новости без блокировок)
 SOURCES = {
-    "afisha": ["https://piter.tv/", "https://www.afisha.ru/spb/events/na-segodnya/"],
-    "news": ["https://lenta.ru/tags/geo/sankt-peterburg/", "https://78.ru/news", "https://www.fontanka.ru/", "https://piter.tv/"],
-    "culture": ["https://piter.tv/", "https://78.ru/topic/sanktpeterburg"],
-    "infra": ["https://www.fontanka.ru/", "https://piter.tv/", "https://78.ru/news"],
-    "fact": ["https://piter.tv/", "https://78.ru/news"],
-    "evening": ["https://piter.tv/", "https://78.ru/topic/sanktpeterburg", "https://www.afisha.ru/spb/events/na-segodnya/"]
+    "afisha": ["https://piter.tv/rss/", "https://www.fontanka.ru/fontanka.rss"],
+    "news": ["https://lenta.ru/rss/news", "https://78.ru/rss", "https://piter.tv/rss/"],
+    "culture": ["https://piter.tv/rss/", "https://78.ru/rss"],
+    "infra": ["https://www.fontanka.ru/fontanka.rss", "https://78.ru/rss"],
+    "fact": ["https://piter.tv/rss/", "https://78.ru/rss"],
+    "evening": ["https://piter.tv/rss/", "https://78.ru/rss"]
 }
 
 RUBRICS = {
@@ -35,35 +36,48 @@ HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 }
 
-def get_news(url):
-    """Парсит новость и картинку с сайта"""
+def get_news_from_rss(url):
+    """Парсит RSS-ленту, достает заголовок, описание и картинку"""
     try:
         r = requests.get(url, headers=HEADERS, timeout=15)
         if r.status_code != 200:
             return None
         
-        soup = BeautifulSoup(r.text, "html.parser")
-        
-        # Ищем первую крупную картинку
-        img_tag = soup.find("img")
-        img_url = img_tag.get("src") if img_tag else None
-        if img_url and not img_url.startswith("http"):
-            img_url = "https:" + img_url if img_url.startswith("//") else url + img_url
-
-        # Ищем первый заголовок (h1 или h2)
-        title_tag = soup.find("h1") or soup.find("h2")
-        title = title_tag.get_text(strip=True) if title_tag else ""
-
-        # Ищем описание (первый абзац)
-        p_tag = soup.find("p")
-        desc = p_tag.get_text(strip=True) if p_tag else ""
-
-        # Если нашли заголовок и картинку — возвращаем
-        if title and len(title) > 10:
-            return {"title": title, "desc": desc, "image": img_url}
+        root = ET.fromstring(r.content)
+        items = root.findall(".//item")
+        if not items:
+            return None
             
+        # Берем случайную новость из свежих (чтобы не спамить одним и тем же)
+        random.shuffle(items)
+        
+        for item in items:
+            title = item.findtext("title") or ""
+            desc = item.findtext("description") or ""
+            link = item.findtext("link") or ""
+            
+            # Ищем картинку в описании или в тегах enclosure
+            img_url = ""
+            img_match = re.search(r'<img[^>]+src="([^"]+)"', desc)
+            if img_match:
+                img_url = img_match.group(1)
+            else:
+                enc = item.find("enclosure")
+                if enc is not None and enc.get("type", "").startswith("image"):
+                    img_url = enc.get("url", "")
+            
+            # Чистим описание от HTML
+            clean_desc = re.sub(r"<[^>]+>", "", desc).strip()
+            
+            if title and len(title) > 10:
+                return {
+                    "title": title.strip(),
+                    "desc": clean_desc[:250] + "..." if len(clean_desc) > 250 else clean_desc,
+                    "image": img_url,
+                    "link": link
+                }
     except Exception as e:
-        print(f"Ошибка парсинга {url}: {e}")
+        print(f"Ошибка RSS {url}: {e}")
     
     return None
 
@@ -83,7 +97,7 @@ def send_to_telegram(text, img_url=None):
         }
         resp = requests.post(url, json=payload, timeout=20)
         
-        # Если фото не загрузилось (битая ссылка), отправляем текстом
+        # Если фото битое, отправляем текстом
         if not resp.json().get("ok"):
             print("Фото не загрузилось, отправляем текстом")
             url = f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage"
@@ -107,24 +121,23 @@ def main():
 
     print(f"=== Запуск на {hour}:00 — {rubric['type']} ===")
 
-    # Берем случайный сайт из списка для этой рубрики
     urls_to_try = SOURCES.get(rubric["type"], SOURCES["news"])
     random.shuffle(urls_to_try)
     
     news_data = None
     for url in urls_to_try:
-        print(f"Пробуем {url}...")
-        news_data = get_news(url)
+        print(f"Пробуем RSS: {url}...")
+        news_data = get_news_from_rss(url)
         if news_data:
             break
     
-    # Если не смогли спарсить, пишем запасной текст
     if not news_data:
         print("Не удалось спарсить новости. Используем заглушку.")
         news_data = {
             "title": "Новости Петербурга",
             "desc": "Самые свежие события города. Следите за обновлениями!",
-            "image": None
+            "image": None,
+            "link": ""
         }
 
     # Собираем текст поста
@@ -132,9 +145,12 @@ def main():
     text = f"{emoji} <b>{rubric['prompt']}</b>\n\n"
     text += f"🔥 {news_data['title']}\n\n"
     if news_data['desc']:
-        # Обрезаем описание, если оно слишком длинное
-        desc = news_data['desc'][:300] + "..." if len(news_data['desc']) > 300 else news_data['desc']
-        text += f"{desc}\n\n"
+        text += f"{news_data['desc']}\n\n"
+    
+    # Добавляем ссылку на источник
+    if news_data['link']:
+        text += f"🔗 <a href='{news_data['link']}'>Читать полностью</a>\n\n"
+        
     text += f"А что вы думаете? 👇\n\n#спб #петербург #{rubric['type']}"
 
     send_to_telegram(text, news_data.get("image"))
