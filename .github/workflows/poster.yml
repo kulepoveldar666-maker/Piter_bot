@@ -21,9 +21,8 @@ jobs:
       - run: pip install requests
       - name: Run
         env:
-          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-          TG_CHANNEL_ID: ${{ secrets.TG_CHANNEL_ID }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          TG_BOT_TOKEN: ${{ 9006325385:AAFk_QlwN6UAIndt1I6zTEUbuJqFg-cbjH4 }}
+          TG_CHANNEL_ID: ${{ -1005899827517 }}
         run: |
           HOUR=$(date -u -d '+3 hours' +%H)
           python main.py $HOUR
